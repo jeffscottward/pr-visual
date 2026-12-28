@@ -26,6 +26,7 @@ Pipeline B checked nothing new and repeated the full test run, which can take ma
 ## Non-goals
 
 - No change to the graphic, the MR description text or the GitHub path.
+- No change to the `pr-visual-check` job. A repo that has it sees a difference only when the MR has no MR pipeline yet, the newest one lacks the job (for example a skipped pipeline), or the API read fails: then no pipeline is requested.
 - No search in child pipelines, and no match on other job names. The `include:` setup puts a job with the exact name `pr-visual-check` in the MR pipeline itself.
 
 ## Proposed behavior
@@ -56,6 +57,7 @@ A failed read or request never changes the exit code, because the description up
 
 - **The API read fails in a repo with the job.** A red check then blocks the later stages of the old pipeline until someone starts a new one. The warning gives that instruction.
 - **GitLab is still creating the first MR pipeline.** It is then not in the list, and the script requests none. GitLab builds the variables of a job when a runner takes it (GitLab source, not measured here), so a check that starts after the update sees the graphic.
+- **No pipeline follows.** An MR without an MR pipeline, or with a skipped one, for example after a push that skips CI, gets no check result until something starts one.
 - **An extra pipeline can still start in a repo with the job.** This happens when the check already passed, or when it has not run yet. It was so before this change.
 - **Access and load.** The script uses the same token as before. It adds one request for the pipeline list and one per 100 jobs, each with the existing 60-second limit.
 
@@ -80,6 +82,7 @@ A failed read or request never changes the exit code, because the description up
 
 ### Tests
 
+The fake server covers these groups: job present and absent, no MR pipeline, push and fork pipelines, list order, paging, and API errors of each request. The cases check the number of `POST` requests and the message. Against the old script, the cases that expect no request after a successful description update fail.
 
 ### Rollout and rollback
 
