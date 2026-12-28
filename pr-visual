@@ -23,6 +23,7 @@ MARK_A, MARK_B = "<!-- pr-visual -->", "<!-- /pr-visual -->"
 ASSETS_REPO = os.environ.get("PR_VISUAL_ASSETS_REPO", "jeffscottward/pr-assets")
 GL_API = os.environ.get("PR_VISUAL_GITLAB_API", "http://127.0.0.1:8080/api/v4")
 GL_TOKEN_FILE = os.path.expanduser("~/.config/gitlab-rig/token")
+CHECK_JOB = "pr-visual-check"  # job name in gitlab/pr-visual-check.yml
 CHECK_LINES = 15
 IMG_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)|<img\s", re.I)
 
@@ -91,8 +92,38 @@ class GitLab:
 
     def set_body(self, body):
         self._req("PUT", f"/projects/{self.pid}/merge_requests/{self.iid}", json.dumps({"description": body}).encode(), {"Content-Type": "application/json"})
-        # An MR pipeline keeps the description it saw when it was created (CI_MERGE_REQUEST_DESCRIPTION),
-        # so start a new MR pipeline; otherwise pr-visual-check keeps the old result.
+        self._refresh_check()
+
+    def _newest_mr_pipeline(self):
+        """(id, has a pr-visual-check job) of the newest MR pipeline, or None when the MR has none yet."""
+        pls = self._req("GET", f"/projects/{self.pid}/merge_requests/{self.iid}/pipelines?per_page=100")
+        pls = [p for p in pls if p["source"] == "merge_request_event"]  # the list also has push pipelines
+        if not pls:
+            return None
+        newest = max(pls, key=lambda p: p["id"])
+        page = 1
+        while True:  # project_id: the pipeline of a fork MR belongs to the fork
+            jobs = self._req("GET", f"/projects/{newest['project_id']}/pipelines/{newest['id']}/jobs?per_page=100&page={page}")
+            if any(j["name"] == CHECK_JOB for j in jobs):
+                return newest["id"], True
+            if len(jobs) < 100:
+                return newest["id"], False
+            page += 1
+
+    def _refresh_check(self):
+        """Start a new MR pipeline only when the newest one has a pr-visual-check job, whose result may be old.
+        Without that job a new pipeline only repeats the full test run on the same commit."""
+        try:
+            newest = self._newest_mr_pipeline()
+        except Exception as e:
+            print(f"pr-visual: could not read the MR pipelines ({e}); if this repo has a {CHECK_JOB} job, start an MR pipeline by hand", file=sys.stderr)
+            return
+        if newest is None:
+            print("pr-visual: no MR pipeline yet; the next one sees the graphic")
+            return
+        if not newest[1]:
+            print(f"pr-visual: no {CHECK_JOB} job in MR pipeline {newest[0]}; no new pipeline started")
+            return
         try:
             pl = self._req("POST", f"/projects/{self.pid}/merge_requests/{self.iid}/pipelines")
             print(f"pr-visual: started MR pipeline {pl.get('id')} so pr-visual-check sees the graphic")
