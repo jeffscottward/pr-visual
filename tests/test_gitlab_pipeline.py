@@ -39,7 +39,7 @@ class FakeGitLab(BaseHTTPRequestHandler):
             status = 401
         if status == 200:
             if (self.command, url.path) == ("GET", MR + "/pipelines"):
-                data = s.pipelines
+                data = s.pipelines[:int(q.get("per_page", 20))]
             elif (self.command, url.path) == ("POST", MR + "/pipelines"):
                 data = {"id": 999}
             elif self.command == "GET" and url.path in s.jobs:
@@ -120,8 +120,8 @@ class SetBodyPipeline(unittest.TestCase):
         self.assert_no_pipeline_yet()
 
     def test_newer_push_pipeline_is_ignored(self):
-        self.srv.pipelines = [pipeline(11, "push"), pipeline(10)]
-        self.jobs(11, [TEST])
+        self.srv.pipelines = [pipeline(i, "push") for i in range(40, 10, -1)] + [pipeline(10)]
+        self.jobs(40, [TEST])
         self.jobs(10, [CHECK])
         self.assert_started()
 
